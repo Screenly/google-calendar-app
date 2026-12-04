@@ -8,6 +8,7 @@ import {
   getTitleSizeClass,
   groupByDay,
   isOngoing,
+  nextDayKey,
   selectUpcoming,
   toScheduleEvent,
   type ScheduleEvent,
@@ -365,6 +366,24 @@ describe('events that began on an earlier day', () => {
     )
     expect(formatEventTime(evening, 'en-US', TIMEZONE)).toMatch(
       /^10:00\sPM – 12:00\sAM$/,
+    )
+  })
+})
+
+describe('tomorrow across a daylight saving change', () => {
+  test('nextDayKey rolls over months and years', () => {
+    expect(nextDayKey('2026-11-01')).toBe('2026-11-02')
+    expect(nextDayKey('2026-02-28')).toBe('2026-03-01')
+    expect(nextDayKey('2026-12-31')).toBe('2027-01-01')
+  })
+
+  test('labels the next day tomorrow on the night the clocks go back', () => {
+    // 00:30 EDT on 1 Nov 2026; 24 hours later it is still 1 Nov (EST)
+    const now = new Date('2026-11-01T04:30:00Z')
+    const nextDay = new Date('2026-11-02T17:00:00Z')
+
+    expect(formatDayLabel(nextDay, now, 'en', 'America/New_York')).toBe(
+      'tomorrow',
     )
   })
 })

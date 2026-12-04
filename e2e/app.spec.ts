@@ -543,3 +543,34 @@ test.describe('classic layout views', () => {
     expect(errors).toEqual([])
   })
 })
+
+test.describe('slow refreshes', () => {
+  test('never start a refresh while the last one is still waiting', async ({
+    page,
+  }) => {
+    await open(page)
+    await expect(nextTitle(page)).toHaveText('Ongoing Meeting')
+
+    let started = 0
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route(GOOGLE_EVENTS, async (route) => {
+      started++
+      await held
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: ITEMS }),
+      })
+    })
+
+    // Google hangs for four refresh intervals
+    await page.clock.runFor('04:30')
+    expect(started).toBe(1)
+
+    release()
+    await expect(nextTitle(page)).toHaveText('Ongoing Meeting')
+    await page.clock.runFor('01:00')
+    await expect.poll(() => started).toBe(2)
+  })
+})

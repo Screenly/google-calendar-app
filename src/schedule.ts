@@ -216,6 +216,12 @@ export function formatCountdown(
   return relative.format(Math.round(millisecondsAway / MS_PER_HOUR), 'hour')
 }
 
+/** The calendar day after a `YYYY-MM-DD` key, whatever the clocks do. */
+export function nextDayKey(dayKey: string): string {
+  const [year, month, day] = dayKey.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10)
+}
+
 export function formatDayLabel(
   date: Date,
   now: Date,
@@ -224,10 +230,11 @@ export function formatDayLabel(
 ): string {
   const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
   const dayKey = getDayKey(date, timeZone)
-  const tomorrow = new Date(now.getTime() + MS_PER_DAY)
+  const todayKey = getDayKey(now, timeZone)
 
-  if (dayKey === getDayKey(now, timeZone)) return relative.format(0, 'day')
-  if (dayKey === getDayKey(tomorrow, timeZone)) return relative.format(1, 'day')
+  // Not now + 24 hours: on the night the clocks go back, that is still today
+  if (dayKey === todayKey) return relative.format(0, 'day')
+  if (dayKey === nextDayKey(todayKey)) return relative.format(1, 'day')
 
   return new Intl.DateTimeFormat(locale, {
     timeZone,

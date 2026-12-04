@@ -142,7 +142,7 @@ body.layout-agenda auto-scaler {
 
 .agenda-next-title {
   display: -webkit-box;
-  overflow: visible;
+  overflow: hidden;
   margin: 0;
   font-size: 7rem;
   font-weight: 600;

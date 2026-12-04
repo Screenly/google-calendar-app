@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from 'bun:test'
 import {
   fetchCalendarEventsFromGoogleAPI,
   GoogleApiError,
@@ -153,5 +161,46 @@ describe('fetchCalendarEventsFromGoogleAPI responses', () => {
     ).catch((error) => error)
     expect(notFound.status).toBe(404)
     expect(isAuthError(notFound)).toBe(false)
+  })
+})
+
+describe('fetchCalendarEventsFromGoogleAPI paging limit', () => {
+  test('warns instead of failing silently when there are too many pages', async () => {
+    const pages = Array.from({ length: 11 }, (_, page) =>
+      jsonResponse({
+        items: [
+          timed(
+            `Event ${page}`,
+            '2025-02-20T14:00:00Z',
+            '2025-02-20T15:00:00Z',
+          ),
+        ],
+        nextPageToken: `page-${page + 1}`,
+      }),
+    )
+    const fn = mockFetch(...pages)
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+
+    const events = await fetchCalendarEventsFromGoogleAPI(
+      't',
+      TIMEZONE,
+      'primary',
+    )
+
+    expect(fn).toHaveBeenCalledTimes(10)
+    expect(events).toHaveLength(10)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0][0])).toContain('first 10 events')
+    warn.mockRestore()
+  })
+
+  test('does not warn when the last page has no token', async () => {
+    mockFetch(jsonResponse({ items: [] }))
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+
+    await fetchCalendarEventsFromGoogleAPI('t', TIMEZONE, 'primary')
+
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
   })
 })

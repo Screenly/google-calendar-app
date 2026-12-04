@@ -74,9 +74,14 @@ export const fetchCalendarEventsFromGoogleAPI = async (
       events.push(toCalendarEvent(item, timeZone))
     }
 
-    if (!data.nextPageToken) break
+    if (!data.nextPageToken) return events
     params.set('pageToken', data.nextPageToken)
   }
+
+  // Events come soonest first, so what is left out is the furthest away
+  console.warn(
+    `Showing the first ${events.length} events: the calendar has more than ${MAX_PAGES} pages in range`,
+  )
 
   return events
 }

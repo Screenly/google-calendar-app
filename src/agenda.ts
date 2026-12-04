@@ -203,6 +203,8 @@ async function fetchEvents(): Promise<ScheduleEvent[]> {
   return calendarEvents.map(toScheduleEvent)
 }
 
+let pendingRefresh: Promise<void> | null = null
+
 async function refresh(): Promise<void> {
   try {
     events = await fetchEvents()
@@ -234,6 +236,21 @@ function cacheElements(): void {
   statusEl = document.querySelector('[data-status]')
 }
 
+/**
+ * Skips a tick while the last refresh is still waiting on Google, so a slow
+ * response can never land after a newer one and put older events back.
+ */
+function refreshAndRender(): void {
+  if (pendingRefresh) return
+
+  pendingRefresh = refresh()
+    .then(render)
+    .catch((error) => console.error('Failed to refresh calendar:', error))
+    .finally(() => {
+      pendingRefresh = null
+    })
+}
+
 export async function startAgenda(display: Display): Promise<void> {
   const { primary } = setupTheme()
   document.body.classList.toggle('is-light-brand', isLightColor(primary))
@@ -252,9 +269,5 @@ export async function startAgenda(display: Display): Promise<void> {
 
   render()
   setInterval(render, TICK_MS)
-  setInterval(() => {
-    refresh()
-      .then(render)
-      .catch((error) => console.error('Failed to refresh calendar:', error))
-  }, EVENTS_REFRESH_MS)
+  setInterval(refreshAndRender, EVENTS_REFRESH_MS)
 }
