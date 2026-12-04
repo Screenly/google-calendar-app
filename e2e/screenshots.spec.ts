@@ -148,15 +148,30 @@ const GOOGLE_COLORS_RESPONSE = {
   },
 }
 
-const CALENDAR_MODES = ['schedule', 'weekly', 'daily'] as const
+// Agenda is the default layout and gets every resolution; the classic layout
+// only needs 1080p in each orientation to show what it looks like
+const CLASSIC_RESOLUTIONS = RESOLUTIONS.filter(
+  ({ width, height }) =>
+    (width === 1920 && height === 1080) || (width === 1080 && height === 1920),
+)
 
-for (const mode of CALENDAR_MODES) {
+const VARIANTS = [
+  { name: 'schedule', display: 'agenda' },
+  { name: 'weekly', display: 'agenda_weekly' },
+  { name: 'daily', display: 'agenda_daily' },
+  { name: 'next-only', display: 'agenda_next' },
+  { name: 'classic-schedule', display: 'schedule' },
+  { name: 'classic-weekly', display: 'weekly' },
+  { name: 'classic-daily', display: 'daily' },
+] as const
+
+for (const { name: mode, display } of VARIANTS) {
   const { screenlyJsContent } = createMockScreenlyForScreenshots(
     { coordinates: [40.7128, -74.006], location: 'New York, NY' },
     {
       access_token: 'mock-access-token',
       calendar_id: 'primary',
-      calendar_mode: mode,
+      calendar_mode: display,
       display_errors: 'false',
       override_locale: 'en',
       override_timezone: 'America/New_York',
@@ -165,7 +180,11 @@ for (const mode of CALENDAR_MODES) {
     },
   )
 
-  for (const { width, height } of RESOLUTIONS) {
+  const resolutions = mode.startsWith('classic')
+    ? CLASSIC_RESOLUTIONS
+    : RESOLUTIONS
+
+  for (const { width, height } of resolutions) {
     test(`screenshot ${mode} ${width}x${height}`, async ({ browser }) => {
       const screenshotsDir = getScreenshotsDir()
 
@@ -175,21 +194,27 @@ for (const mode of CALENDAR_MODES) {
       await setupClockMock(page, FIXED_SCREENSHOT_DATE)
       await setupScreenlyJsMock(page, screenlyJsContent)
 
-      await page.route(/googleapis\.com\/calendar\/v3\/calendars\//, async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(GOOGLE_EVENTS_RESPONSE),
-        })
-      })
+      await page.route(
+        /googleapis\.com\/calendar\/v3\/calendars\//,
+        async (route) => {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(GOOGLE_EVENTS_RESPONSE),
+          })
+        },
+      )
 
-      await page.route(/googleapis\.com\/calendar\/v3\/colors/, async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(GOOGLE_COLORS_RESPONSE),
-        })
-      })
+      await page.route(
+        /googleapis\.com\/calendar\/v3\/colors/,
+        async (route) => {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(GOOGLE_COLORS_RESPONSE),
+          })
+        },
+      )
 
       await page.goto('/')
       await page.waitForLoadState('networkidle')
