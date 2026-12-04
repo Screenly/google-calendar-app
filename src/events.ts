@@ -1,59 +1,81 @@
+import { MAX_HORIZON_DAYS } from './schedule.js'
 import {
-  getSettingWithDefault,
-  getCalendarDateRange,
-} from '@screenly/edge-apps'
-import type { CalendarEvent } from './types.js'
-import { fetchCalendarColors, getEventBackgroundColor } from './colors.js'
+  toCalendarEvent,
+  type GoogleCalendarEvent,
+  type GoogleEventsResponse,
+} from './google.js'
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+const PAGE_SIZE = 250
+const MAX_PAGES = 10
+
+export class GoogleApiError extends Error {
+  constructor(readonly status: number) {
+    super(
+      `Failed to fetch calendar events from Google Calendar API (${status})`,
+    )
+    this.name = 'GoogleApiError'
+  }
+}
+
+/** The access token was rejected, so a fresh one is worth asking for. */
+export function isAuthError(error: unknown): boolean {
+  return error instanceof GoogleApiError && error.status === 401
+}
+
+export interface DateRange {
+  start: Date
+  end: Date
+}
+
+/**
+ * From now until the furthest range the agenda can show. Narrowing to the
+ * selected range happens when rendering, so a tick past midnight never needs a
+ * refetch to pick up the new day.
+ */
+export function upcomingRange(): DateRange {
+  const now = Date.now()
+  return {
+    start: new Date(now),
+    end: new Date(now + MAX_HORIZON_DAYS * MS_PER_DAY),
+  }
+}
+
+/** Every event overlapping the range, recurring ones expanded. */
 export const fetchCalendarEventsFromGoogleAPI = async (
   accessToken: string,
-  timezone: string,
-): Promise<CalendarEvent[]> => {
-  const { startDate, endDate } = getCalendarDateRange(timezone)
-
-  let colors = null
-  try {
-    colors = await fetchCalendarColors(accessToken)
-  } catch (error) {
-    console.warn('Failed to fetch calendar colors, using defaults:', error)
-  }
-
-  const calendarId = getSettingWithDefault('calendar_id', 'primary')
-  const encodedCalendarId = encodeURIComponent(calendarId)
-  const timeMin = startDate.toISOString()
-  const timeMax = endDate.toISOString()
-  const apiUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodedCalendarId}/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}&singleEvents=true&orderBy=startTime`
-
-  const response = await fetch(apiUrl, {
-    headers: { Authorization: `Bearer ${accessToken}` },
+  timeZone: string,
+  calendarId: string,
+  range: DateRange = upcomingRange(),
+): Promise<GoogleCalendarEvent[]> => {
+  const encodedCalendarId = encodeURIComponent(calendarId || 'primary')
+  const params = new URLSearchParams({
+    timeMin: range.start.toISOString(),
+    timeMax: range.end.toISOString(),
+    singleEvents: 'true',
+    orderBy: 'startTime',
+    maxResults: String(PAGE_SIZE),
   })
 
-  if (!response.ok) {
-    throw new Error('Failed to fetch calendar events from Google Calendar API')
-  }
+  const events: GoogleCalendarEvent[] = []
 
-  const data = await response.json()
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const response = await fetch(
+      `https://www.googleapis.com/calendar/v3/calendars/${encodedCalendarId}/events?${params}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    )
 
-  if (!data.items) return []
+    if (!response.ok) throw new GoogleApiError(response.status)
 
-  const events: CalendarEvent[] = []
+    const data: GoogleEventsResponse = await response.json()
 
-  for (const item of data.items) {
-    const isAllDay = !!item.start.date
-    const startTime = item.start.dateTime || item.start.date
-    const endTime = item.end.dateTime || item.end.date
-    const colorId = item.colorId
-    const backgroundColor = getEventBackgroundColor(colorId, colors)
+    for (const item of data.items ?? []) {
+      if (item.status === 'cancelled') continue
+      events.push(toCalendarEvent(item, timeZone))
+    }
 
-    events.push({
-      id: item.id,
-      title: item.summary || 'Busy',
-      startTime: new Date(startTime).toISOString(),
-      endTime: new Date(endTime).toISOString(),
-      isAllDay,
-      colorId,
-      backgroundColor,
-    })
+    if (!data.nextPageToken) break
+    params.set('pageToken', data.nextPageToken)
   }
 
   return events
