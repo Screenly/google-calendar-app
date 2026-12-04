@@ -10,6 +10,7 @@ import {
   setupTheme,
 } from '@screenly/edge-apps'
 import { withAccessToken } from './auth.js'
+import { parseHexColor, readableAccent, type Rgb } from './contrast.js'
 import type { Display } from './display.js'
 import { fetchCalendarEventsFromGoogleAPI } from './events.js'
 import {
@@ -236,6 +237,32 @@ function cacheElements(): void {
   statusEl = document.querySelector('[data-status]')
 }
 
+// Keep in step with --agenda-canvas and --agenda-ink in css/agenda.css
+const DARK_PALETTE: { canvas: Rgb; ink: Rgb } = {
+  canvas: [8, 8, 13],
+  ink: [255, 255, 255],
+}
+const LIGHT_PALETTE: { canvas: Rgb; ink: Rgb } = {
+  canvas: [246, 246, 248],
+  ink: [10, 10, 15],
+}
+
+/**
+ * Day labels and the current event's time are drawn in the brand colour, so
+ * make sure that colour is readable whatever brand a screen has.
+ */
+function applyReadableAccent(primary: string, isLightBrand: boolean): void {
+  const accent = parseHexColor(primary)
+  if (!accent) return
+
+  const { canvas, ink } = isLightBrand ? LIGHT_PALETTE : DARK_PALETTE
+  const [red, green, blue] = readableAccent(accent, ink, canvas)
+  document.body.style.setProperty(
+    '--agenda-accent-ink',
+    `rgb(${red} ${green} ${blue})`,
+  )
+}
+
 /**
  * Skips a tick while the last refresh is still waiting on Google, so a slow
  * response can never land after a newer one and put older events back.
@@ -253,7 +280,9 @@ function refreshAndRender(): void {
 
 export async function startAgenda(display: Display): Promise<void> {
   const { primary } = setupTheme()
-  document.body.classList.toggle('is-light-brand', isLightColor(primary))
+  const isLightBrand = isLightColor(primary)
+  document.body.classList.toggle('is-light-brand', isLightBrand)
+  applyReadableAccent(primary, isLightBrand)
 
   cacheElements()
 
